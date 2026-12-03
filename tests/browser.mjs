@@ -62,6 +62,21 @@ try {
         }));
       window.mountainError = this.getError();
     };
+    const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function(image, ...args) {
+      drawImage.call(this, image, ...args);
+      if (this.canvas.id !== 'rain') return;
+      if (args.length === 4 && this.filter.startsWith('blur(')) {
+        const history = window.rainHistory ??= [];
+        if (window.rainLayer) history.push(window.rainLayer.drops);
+        window.rainLayer = { wet: image, drops: [] };
+      } else if (args.length === 4) {
+        if (window.rainLayer && !window.rainLayer.dew) window.rainLayer.dew = image;
+        else window.rainFog = image;
+      } else if (args.length === 8) {
+        window.rainLayer.drops.push({ x: args[4] + args[6] / 2, y: args[5] + args[7] / 2, width: args[6] });
+      }
+    };
     const createAudioContext = window.AudioContext;
     window.AudioContext = class extends createAudioContext {
       constructor(...args) {
@@ -440,8 +455,11 @@ try {
   const mountain = page.locator('#mountain');
   const sceneToggle = page.getByRole('button', { name: '切换场景' });
   const mountainModule = /\/(?:src\/render\/mountain\.ts|assets\/mountain-[^/]+\.js)(?:\?.*)?$/;
+  const rainModule = /\/(?:src\/(?:render|audio)\/rain\.ts|assets\/rain-[^/]+\.js)(?:\?.*)?$/;
+  const rainStone = /\/assets\/rain-stone(?:-[^/]+)?\.webp(?:\?.*)?$/;
   assert.deepEqual((await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name)))
-    .filter(url => mountainModule.test(url)), [], 'default lake does not request the mountain module');
+    .filter(url => mountainModule.test(url) || rainModule.test(url) || rainStone.test(url)),
+  [], 'default lake does not load other scenes or their materials');
   await choose('sunset');
   let releaseMountain;
   const mountainGate = new Promise(resolve => { releaseMountain = resolve; });
@@ -484,14 +502,265 @@ try {
   assert.notDeepEqual(nightPixels, sunsetPixels);
   const nightSkyBrightness = await page.evaluate(() => window.mountainSkyBrightness);
   assert.ok(nightSkyBrightness < daySkyBrightness - 25, 'night sky is noticeably dimmer than sunrise');
+
+  let releaseStone;
+  const stoneGate = new Promise(resolve => { releaseStone = resolve; });
+  await page.route(rainStone, async route => {
+    await stoneGate;
+    await route.continue();
+  });
+  try {
+    await sceneToggle.click();
+    const stoneRequest = page.waitForRequest(rainStone);
+    await page.getByRole('button', { name: '雨窗', exact: true }).click();
+    await stoneRequest;
+    assert.equal(await mountain.isVisible(), true, 'mountain stays visible while the rain paving material loads');
+    assert.equal(await page.locator('#scene-status').isVisible(), true, 'loading status covers the paving download');
+  } finally {
+    releaseStone();
+  }
+  const rain = page.locator('#rain');
+  await rain.waitFor();
+  assert.equal(await mountain.isVisible(), false);
+  assert.equal(await page.locator('#rain-tuning').count(), 0, 'rain tuning is not mounted, even with ?tuning=1');
+  assert.equal(await tuning.isVisible(), false, 'lake tuning is hidden over rain');
+  assert.equal(await page.locator('#lighting').isVisible(), false, 'rain stays at one light level');
+  assert.equal(await sceneToggle.evaluate(button => button === document.activeElement), true, 'selection restores picker focus');
+  const { lamp, sky } = await rain.evaluate(canvas => {
+    const ctx = canvas.getContext('2d');
+    const sample = (x, y) => [...ctx.getImageData(canvas.width * x, canvas.height * y, 1, 1).data];
+    return { lamp: sample(.64, .36), sky: sample(.42, .25) };
+  });
+  assert.ok(lamp[0] > sky[0] + 85 && lamp[0] > lamp[2] + 30, 'warm lamp reads against the dark street');
+  assert.ok(sky[2] > sky[0] + 16, 'street backdrop stays cool');
+  const rainFrame = () => rain.evaluate(canvas => canvas.toDataURL());
+  const stillFrame = await rainFrame();
+  await page.waitForTimeout(200);
+  assert.equal(await rainFrame(), stillFrame, 'reduced motion freezes raindrops');
+  const startingDrops = await page.evaluate(() => {
+    const { wet, dew, drops } = window.rainLayer;
+    const mask = wet.getContext('2d').getImageData(0, 0, wet.width, wet.height).data;
+    window.firstTrails = [];
+    for (let i = 3; i < mask.length; i += 4) if (mask[i] > 170) window.firstTrails.push(i);
+    window.firstDew = dew.getContext('2d').getImageData(0, 0, dew.width, dew.height).data;
+    return [...drops].sort((a, b) => a.width - b.width);
+  });
+  assert.ok(startingDrops.at(-1).width - startingDrops[0].width >= 5, 'initial raindrops vary in size');
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
+  const rainMotion = async reducedMotion => {
+    await page.evaluate(() => {
+      const query = matchMedia('(prefers-reduced-motion: reduce)');
+      window.rainMotionChanged = new Promise(resolve => query.addEventListener('change', () => resolve(), { once: true }));
+    });
+    await page.emulateMedia({ reducedMotion });
+    await page.evaluate(() => window.rainMotionChanged);
+  };
+  await rainMotion('no-preference');
+  await page.clock.runFor(450);
+  const { drops: after, dewMoved, trailCount } = await page.evaluate(() => {
+    const { dew, drops } = window.rainLayer;
+    const pixels = dew.getContext('2d').getImageData(0, 0, dew.width, dew.height).data;
+    let dewMoved = 0;
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (Math.abs(pixels[i] - window.firstDew[i]) > 50) dewMoved++;
+    }
+    return { drops, dewMoved, trailCount: window.firstTrails.length };
+  });
+  assert.ok(trailCount > 25, 'wet trails open through the fog');
+  assert.ok(dewMoved > 150, 'the scattered small drops move too');
+  const traveled = start => after.reduce((nearest, drop) =>
+    Math.abs(drop.x - start.x) < Math.abs(nearest.x - start.x) ? drop : nearest).y - start.y;
+  const lightTravel = traveled(startingDrops[0]);
+  const heavyTravel = traveled(startingDrops.at(-1));
+  assert.ok(lightTravel > 1 && heavyTravel > lightTravel * 1.6, `drop speed contrast: small ${lightTravel}, large ${heavyTravel}`);
+  await page.clock.runFor(6350);
+  await rainMotion('reduce');
+  const { fogged, merged } = await page.evaluate(() => {
+    const { wet } = window.rainLayer;
+    const mask = wet.getContext('2d').getImageData(0, 0, wet.width, wet.height).data;
+    const fogged = window.firstTrails.filter(i => mask[i] < 30).length / window.firstTrails.length;
+    const merged = window.rainHistory.some((frame, i, history) => frame.some(drop => {
+      const next = history[i + 1]?.filter(other => Math.abs(other.x - drop.x) < 6
+        && other.y >= drop.y - 1 && other.y < drop.y + 13)
+        .sort((a, b) => Math.hypot(a.x - drop.x, a.y - drop.y) - Math.hypot(b.x - drop.x, b.y - drop.y))[0];
+      return next?.width >= drop.width + 2;
+    }));
+    return { fogged, merged };
+  });
+  assert.ok(fogged > .90, `the clear trails fog over after the drops pass (${fogged})`);
+  assert.ok(merged, 'existing drops grow when they merge');
+
+  const wipeSample = (y, x = 205) => rain.evaluate((canvas, { x, y }) => {
+    const { wet, dew } = window.rainLayer;
+    const patch = layer => layer.getContext('2d').getImageData(85, y - 10, 155, 20).data;
+    const countAlpha = (data, threshold) => {
+      let count = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > threshold) count++;
+      return count;
+    };
+    return {
+      clarity: countAlpha(patch(wet), 225),
+      drops: countAlpha(patch(dew), 45),
+      red: canvas.getContext('2d').getImageData(x, y, 1, 1).data[0]
+    };
+  }, { x, y });
+  const beforeWipe = await wipeSample(204);
+  const beforeHover = await rainFrame();
+  await page.mouse.move(65, 204);
+  await page.mouse.move(254, 204);
+  assert.equal(await rainFrame(), beforeHover, 'hovering does not wipe the glass');
+  await page.mouse.down();
+  await page.mouse.move(65, 204);
+  await page.mouse.up();
+  const wiped = await wipeSample(204);
+  assert.ok(wiped.clarity > 2900 && wiped.red > beforeWipe.red + 30, 'dragging reveals the lamp along the full stroke');
+  assert.ok(beforeWipe.drops > 20 && wiped.drops < beforeWipe.drops * .1, 'wiping clears water beads from the same stroke');
+  const { globes, frame } = await rain.evaluate(canvas => {
+    const ctx = canvas.getContext('2d');
+    const green = (x, y) => ctx.getImageData(x, y, 1, 1).data[1];
+    return { globes: [green(205, 204), green(191, 212), green(218, 212)], frame: green(205, 222) };
+  });
+  assert.ok(globes.every(light => light > 200 && light > frame + 100),
+    `wiping reveals three lit glass globes above the dark metal frame (${globes.join(', ')} vs ${frame})`);
+  const afterWipe = await rainFrame();
+  await page.mouse.move(65, 328);
+  assert.equal(await rainFrame(), afterWipe, 'releasing stops wiping and reduced motion keeps the wipe still');
+  await rainMotion('no-preference');
+  await page.clock.runFor(9500);
+  await rainMotion('reduce');
+  const refogged = await wipeSample(204);
+  assert.ok(refogged.clarity < wiped.clarity * .15, `a wiped patch slowly fogs over (${refogged.clarity} of ${wiped.clarity})`);
+
+  const touch = await page.context().newCDPSession(page);
+  try {
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 65, y: 328 }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 254, y: 328 }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.ok((await wipeSample(328)).clarity > 2900, 'a single-finger swipe wipes the glass');
+    const { revealed, fogged } = await rain.evaluate(canvas => {
+      const facadeEdges = layer => {
+        const { data, width } = layer.getContext('2d').getImageData(68, 318, 44, 20);
+        let edges = 0;
+        for (let i = 4; i < data.length; i += 4) {
+          if (i % (4 * width) !== 0 && Math.abs(data[i + 1] - data[i - 3]) > 8) edges++;
+        }
+        return edges;
+      };
+      return { revealed: facadeEdges(canvas), fogged: facadeEdges(window.rainFog) };
+    });
+    assert.ok(revealed > 45 && revealed > fogged * 3, `wiping reveals sharp facade details beyond the lamp (${revealed} vs ${fogged})`);
+    const bookshop = await rain.evaluate(canvas => {
+      const patch = layer => {
+        const { data, width } = layer.getContext('2d').getImageData(228, 318, 11, 20);
+        let warmth = 0;
+        let edges = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          warmth += data[i] - data[i + 2];
+          if (i % (4 * width) !== 0 && Math.abs(data[i + 1] - data[i - 3]) > 12) edges++;
+        }
+        return { warmth: warmth / (data.length / 4), edges };
+      };
+      return { clear: patch(canvas), fog: patch(window.rainFog) };
+    });
+    assert.ok(bookshop.clear.warmth > bookshop.fog.warmth + 20
+      && bookshop.clear.edges > Math.max(50, bookshop.fog.edges * 3),
+    `wiping reveals the bookshop's warm, detailed display (${JSON.stringify(bookshop)})`);
+  } finally {
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await touch.detach();
+  }
+
+  const streetWarmth = () => rain.evaluate(canvas => {
+    const ctx = canvas.getContext('2d');
+    const warmth = x => {
+      const { data } = ctx.getImageData(x, 491, 24, 14);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += data[i] - data[i + 2];
+      return sum / (data.length / 4);
+    };
+    return { reflection: warmth(193), paving: warmth(133) };
+  });
+  const foggedRoad = await streetWarmth();
+  await page.mouse.move(80, 498);
+  await page.mouse.down();
+  await page.mouse.move(254, 498);
+  await page.mouse.up();
+  const wipedRoad = await streetWarmth();
+  assert.ok(wipedRoad.reflection > foggedRoad.reflection + 12 && wipedRoad.reflection > wipedRoad.paving + 35,
+    `wiping reveals amber lamp light confined to a puddle (${JSON.stringify({ foggedRoad, wipedRoad })})`);
+
+  await page.mouse.move(151, 420);
+  await page.mouse.down();
+  await page.mouse.move(254, 420);
+  await page.mouse.up();
+  const { gutter, paving } = await rain.evaluate(canvas => {
+    const ctx = canvas.getContext('2d');
+    const warmth = x => {
+      const { data } = ctx.getImageData(x, 414, 7, 13);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += data[i] - data[i + 2];
+      return sum / (data.length / 4);
+    };
+    return { gutter: warmth(233), paving: warmth(155) };
+  });
+  assert.ok(gutter > 12 && gutter > paving + 30,
+    `the bookshop reflection stays in the curbside puddle (${gutter} vs ${paving})`);
+
+  await page.mouse.move(145, 354);
+  await page.mouse.down();
+  await page.mouse.move(191, 354);
+  await page.mouse.up();
+  await page.mouse.move(125, 458);
+  await page.mouse.down();
+  await page.mouse.move(215, 458);
+  await page.mouse.up();
+  const pavingDetail = (x, y, w, h) => rain.evaluate((canvas, { x, y, w, h }) => {
+    const { data } = canvas.getContext('2d').getImageData(x, y, w, h);
+    const green = (col, row) => data[(row * w + col) * 4 + 1];
+    let rows = 0, across = 0, grain = 0;
+    const tones = [];
+    for (let row = 1; row < h - 1; row++) {
+      for (let col = 1; col < w - 1; col++) {
+        const tone = green(col, row);
+        const deltas = [green(col - 1, row), green(col, row - 1), green(col + 1, row), green(col, row + 1)]
+          .map(neighbor => tone - neighbor);
+        tones.push(tone);
+        if (Math.abs(deltas[0]) >= 5) across++;
+        if (Math.abs(deltas[1]) >= 5) rows++;
+        if (deltas.every(delta => Math.abs(delta) < 8) && Math.abs(deltas.reduce((a, b) => a + b)) >= 7) grain++;
+      }
+    }
+    tones.sort((a, b) => a - b);
+    const contrast = tones[Math.floor(tones.length * .84)] - tones[Math.floor(tones.length * .12)];
+    return { rows, across, grain, contrast };
+  }, { x, y, w, h });
+  const distant = await pavingDetail(155, 345, 24, 17);
+  const near = await pavingDetail(152, 447, 39, 23);
+  assert.ok(distant.rows > 35 && distant.across > 15 && near.contrast > distant.contrast * 2,
+    `distant paving stays visible but softer than foreground stone (${JSON.stringify({ distant, near })})`);
+  assert.ok(near.contrast > 19 && near.grain > 45,
+    `wiping reveals dark recessed joints and small variations away from hard edges (${JSON.stringify(near)})`);
+
+  const audioBeforeRain = await page.evaluate(() => window.startedAudioBuffers);
+  assert.equal(await sound.getAttribute('aria-pressed'), 'false', 'entering rain does not start audio');
+  await sound.click();
+  await page.locator('#sound[aria-pressed=true]:enabled').waitFor();
+  assert.equal(await page.evaluate(() => window.startedAudioBuffers), audioBeforeRain + 1, 'rain plays a separate audio loop');
+
   await sceneToggle.click();
   await page.getByRole('button', { name: '宁静湖面' }).click();
   await lake.waitFor();
+  if (devUrl) assert.equal(await tuning.isVisible(), true, 'lake tuning remains available on returning to the lake');
   assert.equal(await option('sunset').isChecked(), true, 'returning restores the previous lake light');
-  assert.equal(await sound.isVisible(), true);
+  await page.locator('#sound[aria-pressed=true]:enabled').waitFor();
+  assert.equal(await page.evaluate(() => window.startedAudioBuffers), audioBeforeRain + 1, 'switching back reuses the lake audio');
+  await sound.click();
+  await page.locator('#sound[aria-pressed=false]:enabled').waitFor();
   assert.deepEqual(errors, []);
   assert.deepEqual(hashes, JSON.parse(await readFile('tests/baseline/sha256.json', 'utf8')), 'same-browser reference frames');
-  console.log('Three lake reference frames matched; interaction, audio and lazy mountain scene passed.');
+  console.log('Three lake reference frames matched; interaction, audio, mountain and rain scenes passed.');
 } finally {
   await browser?.close();
   server.close();

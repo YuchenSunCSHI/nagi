@@ -18,6 +18,13 @@ canvas {
   height: 100%;
 }
 
+#rain {
+  touch-action: none;
+  cursor: grab;
+}
+
+#rain:active { cursor: grabbing; }
+
 [hidden] { display: none !important; }
 
 .scene-picker {
@@ -73,8 +80,7 @@ canvas {
 
 #scene-toggle { grid-row: 3; }
 
-#mountain:not([hidden]) ~ #message,
-#mountain:not([hidden]) ~ .scene-hud #sound-error { display: none; }
+#water[hidden] ~ #message { display: none; }
 
 @media (min-width: 32.01rem) {
   body:has(.scene-picker) #water-tuning {
