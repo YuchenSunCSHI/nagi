@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#142d30">
   <title>水面</title>
 </head>
@@ -12,12 +12,20 @@
     <canvas id="mountain" role="img" aria-label="金色晨光下的雪山" hidden></canvas>
     <canvas id="rain" role="img" aria-label="暗蓝街景前的雨窗，水珠沿玻璃滑过一盏暖色路灯" aria-description="按住拖动或用单指划动可擦开雾气" hidden></canvas>
     <div class="scene-picker">
-      <button id="scene-toggle" type="button" aria-label="切换场景" aria-expanded="false" aria-controls="scene-options" title="切换场景">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="m3 18 6-10 4 6 3-4 5 8z"/>
-          <path d="M17 6h.01"/>
-        </svg>
-      </button>
+      <div class="scene-entry">
+        <button id="scene-toggle" type="button" aria-label="切换场景" aria-expanded="false" aria-controls="scene-options" title="切换场景">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m3 18 6-10 4 6 3-4 5 8z"/>
+            <path d="M17 6h.01"/>
+          </svg>
+        </button>
+        <button id="writing-toggle" type="button" aria-expanded="false" aria-controls="writing-desk">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 19h14M6 15l1-4L16 2l4 4-9 9-5 1ZM14 4l4 4"/>
+          </svg>
+          <span>随笔</span>
+        </button>
+      </div>
       <div id="scene-options" role="group" aria-label="场景" hidden>
         <button type="button" data-scenery="lake" aria-pressed="true">宁静湖面</button>
         <button type="button" data-scenery="mountain" aria-pressed="false">日照金山</button>
@@ -70,6 +78,60 @@
       </div>
     </div>
     <p id="message" role="status" hidden></p>
+    <section id="writing-desk" aria-labelledby="writing-heading" hidden>
+      <header id="writing-header" class="writing-header">
+        <h1 id="writing-heading" title="拖动标题栏移动随笔窗">随笔
+          <svg width="10" height="14" viewBox="0 0 10 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M3 3h.01M7 3h.01M3 7h.01M7 7h.01M3 11h.01M7 11h.01"/>
+          </svg>
+        </h1>
+        <div class="writing-tools">
+          <div class="writing-utility">
+            <button id="writing-notes" type="button" aria-expanded="false" aria-controls="writing-library">篇目</button>
+            <button id="writing-new" type="button">新建</button>
+          </div>
+          <button id="writing-center" type="button" aria-label="随笔窗居中" aria-describedby="writing-move-hint" title="随笔窗居中；也可按方向键移动">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/>
+              <circle cx="12" cy="12" r="2"/>
+            </svg>
+          </button>
+          <button id="writing-collapse" type="button" aria-label="收起随笔">收起</button>
+        </div>
+      </header>
+      <span id="writing-move-hint" class="visually-hidden">按方向键移动随笔窗。</span>
+      <div id="writing-library" aria-label="已保存的随笔" role="region" hidden>
+        <ul id="writing-list"></ul>
+      </div>
+      <label class="visually-hidden" for="writing-text">随笔正文</label>
+      <textarea id="writing-text" placeholder="从一句话写起。"></textarea>
+      <form id="writing-plan" hidden>
+        <label for="writing-duration">这一轮写多久</label>
+        <select id="writing-duration">
+          <option value="5">5 分钟</option>
+          <option value="15" selected>15 分钟</option>
+          <option value="30">30 分钟</option>
+        </select>
+        <button type="submit">开始全屏</button>
+        <p>切到别处或退出全屏，就结束本轮。文字会保留。</p>
+      </form>
+      <p id="writing-warning" role="status" hidden></p>
+      <div id="writing-recovery" hidden>
+        <p id="writing-save-status" role="status"></p>
+        <button id="writing-export-drafts" type="button" hidden>导出未保存稿</button>
+      </div>
+      <footer class="writing-footer">
+        <p id="writing-status" role="status">只保存在此浏览器</p>
+        <div class="writing-tools">
+          <div class="writing-utility">
+            <button id="writing-still" type="button" aria-pressed="false">静景</button>
+            <button id="writing-export" type="button">导出</button>
+            <button id="writing-start" type="button" aria-expanded="false" aria-controls="writing-plan">闭门</button>
+          </div>
+          <button id="writing-finish" type="button" hidden>结束本轮</button>
+        </div>
+      </footer>
+    </section>
   </main>
   <script type="module" src="/src/main.ts"></script>
 </body>

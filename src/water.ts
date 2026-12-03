@@ -22,6 +22,8 @@ const textureGroups = ['bed', 'fish'] as const;
 let assetsScheduled = false;
 let frame = 0;
 let contextLost = false;
+let motionPaused = false;
+const staticScene = () => motionPaused || motionPreference.matches;
 
 let lastPointer: StrokePoint | undefined;
 let activeStroke: Wake | undefined;
@@ -74,7 +76,7 @@ async function loadSceneAssets() {
     try {
       images[group] = await loadWaterTextures(group);
       uploadTextures(group);
-      if (renderer && !canvas.hidden && !contextLost && motionPreference.matches && !document.hidden) {
+      if (renderer && !canvas.hidden && !contextLost && staticScene() && !document.hidden) {
         draw(clock.timeAt(performance.now()));
       }
     } catch (error) {
@@ -103,7 +105,7 @@ function resize() {
 function draw(time: number) {
   while (ripples.length && time - ripples[0].endTime >= 1.8) ripples.shift();
   while (drops.length && time - drops[0].time >= 1.8) drops.shift();
-  renderer?.draw(time, lighting.weights(performance.now(), motionPreference.matches), ripples, drops, fish.update(time));
+  renderer?.draw(time, lighting.weights(performance.now(), staticScene()), ripples, drops, fish.update(time));
   if (renderer && !assetsScheduled) {
     assetsScheduled = true;
     setTimeout(() => void loadSceneAssets(), 0);
@@ -128,7 +130,7 @@ function updatePlayback() {
   gestures.reset();
   if (!renderer || canvas.hidden || contextLost || !message.hidden || document.hidden) return;
   resize();
-  if (motionPreference.matches) {
+  if (staticScene()) {
     draw(clock.timeAt(performance.now()));
   } else {
     frame = requestAnimationFrame(tick);
@@ -206,7 +208,7 @@ function appendStroke(point: StrokePoint) {
 }
 
 const gestures = createGestures(clock.timeAt,
-  () => !canvas.hidden && !motionPreference.matches && Boolean(renderer) && !contextLost && message.hidden && !document.hidden,
+  () => !canvas.hidden && !staticScene() && Boolean(renderer) && !contextLost && message.hidden && !document.hidden,
   {
     drop(point) {
       drops.push({ ...point, strength: 0.014 });
@@ -228,7 +230,7 @@ bindWaterPointer(canvas, gestures.pointer, soundPointer);
 if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('tuning') === '1') {
   void import('./dev/tuning').then(({ mountTuningPanel }) => mountTuningPanel(() => {
     gestures.reset();
-    if (renderer && !canvas.hidden && !contextLost && message.hidden && motionPreference.matches && !document.hidden) {
+    if (renderer && !canvas.hidden && !contextLost && message.hidden && staticScene() && !document.hidden) {
       draw(clock.timeAt(performance.now()));
     }
   })).catch(error => console.error('Unable to load water tuning controls', error));
@@ -259,7 +261,7 @@ lightingControls.addEventListener('change', (event) => {
   if (canvas.hidden) return;
   const input = event.target;
   if (!(input instanceof HTMLInputElement) || !input.checked) return;
-  const mode = lighting.select(input.value, performance.now(), motionPreference.matches);
+  const mode = lighting.select(input.value, performance.now(), staticScene());
   canvas.setAttribute('aria-label', mode.canvasLabel);
   updatePlayback();
 });
@@ -267,6 +269,13 @@ lightingControls.addEventListener('change', (event) => {
 export function setLakeVisible(visible: boolean) {
   canvas.hidden = !visible;
   if (visible) lightingControls.disabled = !renderer || contextLost || !message.hidden;
+  updatePlayback();
+}
+
+export function setLakeMotionPaused(paused: boolean) {
+  if (motionPaused === paused) return;
+  motionPaused = paused;
+  if (paused) lighting.snap();
   updatePlayback();
 }
 

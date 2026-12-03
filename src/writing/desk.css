@@ -1,0 +1,328 @@
+@import "lxgw-wenkai-screen-webfont/lxgwwenkaiscreen.css";
+
+.scene-entry #writing-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-block-size: var(--control-target);
+  padding: 0 14px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--control-glass);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#writing-toggle:is(:hover, [aria-expanded="true"]) { background: var(--control-surface); }
+
+body[data-writing] canvas { pointer-events: none; }
+
+#writing-desk {
+  --glass-base: #1c3038;
+  --glass-fill: var(--glass-base);
+  --glass-ink: #f5fbf9;
+  --glass-muted: #dcecea;
+  --glass-focus: #c6f4eb;
+  --glass-contrast: #09171b;
+  --glass-rule: rgb(218 241 242 / 28%);
+  --glass-hover: rgb(233 250 247 / 15%);
+  --desk-edge: max(var(--hud-edge), env(safe-area-inset-left), env(safe-area-inset-right));
+  --desk-clearance: calc(var(--hud-bottom) + 62px);
+  position: fixed;
+  z-index: 1;
+  inset-block: max(var(--desk-clearance), env(safe-area-inset-top)) var(--desk-clearance);
+  inset-inline: var(--desk-edge);
+  max-inline-size: min(41rem, 90vw);
+  max-block-size: min(34rem, 75svh);
+  margin: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 0 clamp(16px, 3.2vw, 40px);
+  overflow: auto;
+  border: 1px solid var(--glass-rule);
+  border-radius: var(--control-radius);
+  background: var(--glass-fill);
+  color: var(--glass-ink);
+  color-scheme: dark;
+  scrollbar-color: var(--glass-muted) var(--glass-fill);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  #writing-desk {
+    --glass-fill: transparent;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    text-shadow: -1px 0 var(--glass-contrast), 1px 0 var(--glass-contrast),
+      0 -1px var(--glass-contrast), 0 1px 2px var(--glass-contrast);
+  }
+
+  #writing-desk svg { filter: drop-shadow(0 1px 1px var(--glass-contrast)); }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  #writing-desk {
+    --glass-fill: var(--glass-base);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    text-shadow: none;
+  }
+
+  #writing-desk svg { filter: none; }
+}
+
+.writing-header,
+.writing-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+}
+
+.writing-header {
+  flex-wrap: wrap;
+  padding-block: 14px 10px;
+  border-bottom: 1px solid var(--glass-rule);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+#writing-desk[data-dragging] .writing-header { cursor: grabbing; }
+
+.writing-header h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font: 600 clamp(1.45rem, 3vw, 2rem)/1.25 "Songti SC", SimSun, serif;
+}
+
+.writing-header h1 svg { color: var(--glass-muted); }
+
+.writing-utility,
+.writing-tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+}
+
+.writing-header .writing-tools { margin-inline-start: auto; }
+
+#writing-desk button,
+#writing-duration {
+  min-block-size: var(--control-target);
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--glass-ink);
+  text-shadow: inherit;
+  font: 500 .875rem/1.3 system-ui, sans-serif;
+}
+
+#writing-desk button {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#writing-desk #writing-center {
+  display: grid;
+  place-items: center;
+  min-inline-size: var(--control-target);
+  padding: 0;
+}
+
+#writing-desk #writing-collapse { border-color: var(--glass-rule); }
+
+#writing-desk :is(button, select):focus-visible {
+  outline: 2px solid var(--glass-focus);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px var(--glass-contrast);
+}
+
+#writing-desk button:is(:hover, [aria-expanded="true"], [aria-pressed="true"], [aria-current="true"]) {
+  background: var(--glass-hover);
+}
+
+#writing-desk button:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+#writing-desk button[aria-disabled="true"] {
+  background: transparent;
+  opacity: .65;
+  cursor: default;
+}
+
+#writing-library {
+  flex: none;
+  max-block-size: 34%;
+  overflow: auto;
+  border-bottom: 1px solid var(--glass-rule);
+}
+
+#writing-list {
+  list-style: none;
+  margin: 0;
+  padding: 5px 0;
+}
+
+#writing-list button {
+  inline-size: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: start;
+}
+
+#writing-text {
+  flex: 1 1 0;
+  min-block-size: calc(2lh + 28px);
+  inline-size: 100%;
+  box-sizing: border-box;
+  padding: clamp(16px, 4vh, 32px) 2px 12px;
+  resize: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-shadow: inherit;
+  caret-color: var(--glass-ink);
+  font: 1.125rem/1.9 "LXGW WenKai Screen", KaiTi, "Kaiti SC", "Songti SC", SimSun, serif;
+}
+
+#writing-text::placeholder { color: var(--glass-muted); opacity: 1; }
+#writing-text::selection { color: #152427; background: #c2dedc; text-shadow: none; }
+#writing-text:focus { outline: none; }
+#writing-text:focus-visible { box-shadow: inset 0 -2px var(--glass-focus), inset 0 -3px var(--glass-contrast); }
+
+@media (forced-colors: active) {
+  #writing-text:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+#writing-plan {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-items: center;
+  column-gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--glass-rule);
+  font-size: .875rem;
+}
+
+#writing-plan p,
+#writing-status,
+#writing-warning,
+#writing-save-status {
+  margin: 0;
+  color: var(--glass-muted);
+  font-size: .8125rem;
+  line-height: 1.5;
+}
+
+#writing-plan p { flex: 1 0 100%; }
+#writing-plan button[type="submit"],
+#writing-duration { border-color: var(--glass-rule); }
+
+#writing-warning,
+#writing-recovery {
+  flex: none;
+  padding-block: 6px;
+}
+
+#writing-warning,
+#writing-save-status {
+  color: #ffe3bd;
+}
+
+#writing-recovery {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  border-top: 1px solid var(--glass-rule);
+}
+
+#writing-save-status { flex: 1 1 8rem; }
+#writing-desk #writing-export-drafts { border-color: var(--glass-rule); }
+
+.writing-footer {
+  min-block-size: 48px;
+  border-top: 1px solid var(--glass-rule);
+}
+
+.writing-footer .writing-tools { margin-inline-start: auto; }
+
+body[data-writing-fullscreen] :is(.scene-picker, .scene-hud, .writing-utility, #writing-collapse) { display: none; }
+
+@media (max-width: 32rem) and (min-height: 29.01rem) {
+  body:not(:has(#lighting[hidden])) #writing-desk {
+    --desk-clearance: calc(var(--hud-bottom) + 104px);
+  }
+}
+
+@media (max-width: 32rem) {
+  body:has(#lighting[hidden]) .scene-entry { flex-direction: row; }
+  .scene-entry #writing-toggle { padding-inline: 9px; }
+  #writing-desk button { padding-inline: 8px; }
+  #writing-duration { padding-inline: 5px; font-size: 1rem; }
+  #writing-plan { padding-block: 6px; row-gap: 4px; }
+}
+
+@media (max-width: 22rem) {
+  .writing-header { column-gap: 4px; }
+  .writing-header h1 { gap: 5px; }
+  #writing-plan { column-gap: 4px; }
+  #writing-desk .writing-header button {
+    min-inline-size: var(--control-target);
+    padding-inline: 5px;
+  }
+}
+
+body[data-writing][data-writing-fullscreen] #writing-desk { --desk-clearance: var(--hud-bottom); }
+
+@media (max-height: 36rem) {
+  #writing-desk {
+    inset-block-start: max(8px, env(safe-area-inset-top));
+  }
+  .writing-header { padding-block: 6px; }
+  #writing-text { padding-block: 10px 12px; }
+  #writing-plan { padding-block: 4px; }
+}
+
+@media (max-height: 29rem) {
+  body[data-writing] .scene-entry { flex-direction: row; }
+  body[data-writing] .scene-lighting { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #writing-desk[data-motion] {
+    transform-origin: left bottom;
+    transition-property: opacity, transform, display;
+    transition-duration: 260ms;
+    transition-timing-function: cubic-bezier(.16, 1, .3, 1);
+    transition-behavior: allow-discrete;
+  }
+
+  #writing-desk[data-motion][hidden] {
+    opacity: 0;
+    transform: scale(.93);
+    transition-duration: 170ms;
+    transition-timing-function: ease-in;
+  }
+
+  @starting-style {
+    #writing-desk[data-motion]:not([hidden]) {
+      opacity: 0;
+      transform: scale(.93);
+    }
+  }
+}

@@ -14,7 +14,8 @@
   font-size: 0.85rem;
 }
 
-body:has(#water[hidden]) #water-tuning { display: none; }
+body:has(#water[hidden]) #water-tuning,
+body[data-writing] #water-tuning { display: none; }
 
 #water-tuning summary { cursor: pointer; }
 #water-tuning div { margin-block: 0.6rem; }

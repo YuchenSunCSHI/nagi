@@ -1,5 +1,5 @@
 import { setSoundScene } from '../audio/sound';
-import { setLakeVisible } from '../water';
+import { setLakeMotionPaused, setLakeVisible } from '../water';
 import { createLighting } from './lighting';
 
 type Scene = 'lake' | 'mountain' | 'rain';
@@ -21,6 +21,8 @@ let rain: ReturnType<typeof import('../render/rain').createRain> | undefined;
 let lakePhase = 'day';
 let mountainPhase = 'day';
 let animation = 0;
+let motionPaused = false;
+const staticScene = () => motionPaused || motion.matches;
 const loading = new Set<Exclude<Scene, 'lake'>>();
 let requested: Scene = 'lake';
 let active: Scene = 'lake';
@@ -56,8 +58,19 @@ function selectScene(scene: Scene) {
 
 function drawActive() {
   if (document.hidden) return;
-  if (active === 'mountain') mountain?.draw(light.weights(performance.now(), motion.matches));
-  if (active === 'rain') rain?.show(!motion.matches);
+  if (active === 'mountain') mountain?.draw(light.weights(performance.now(), staticScene()));
+  if (active === 'rain') rain?.show(!staticScene());
+}
+
+export function setSceneMotionPaused(paused: boolean) {
+  if (motionPaused === paused) return;
+  motionPaused = paused;
+  setLakeMotionPaused(paused);
+  if (paused) {
+    light.snap();
+    cancelAnimationFrame(animation);
+  }
+  drawActive();
 }
 
 async function chooseScene(scene: Scene) {
@@ -120,11 +133,11 @@ lightingControls.addEventListener('change', event => {
   mountainPhase = radio.value;
   mountainCanvas.setAttribute('aria-label', labels[mountainPhase]);
   const start = performance.now();
-  light.select(mountainPhase, start, motion.matches);
+  light.select(mountainPhase, start, staticScene());
   cancelAnimationFrame(animation);
   const draw = (now: number) => {
-    mountain?.draw(light.weights(now, motion.matches));
-    if (!motion.matches && now - start < 1800) animation = requestAnimationFrame(draw);
+    mountain?.draw(light.weights(now, staticScene()));
+    if (!staticScene() && now - start < 1800) animation = requestAnimationFrame(draw);
   };
   draw(start);
 });

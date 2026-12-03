@@ -36,6 +36,13 @@ canvas {
   display: grid;
   justify-items: start;
   gap: 8px;
+  pointer-events: none;
+}
+
+.scene-picker button,
+#scene-options,
+#scene-status {
+  pointer-events: auto;
 }
 
 .scene-picker button {
@@ -78,7 +85,19 @@ canvas {
   font-size: .875rem;
 }
 
-#scene-toggle { grid-row: 3; }
+.scene-entry {
+  grid-row: 3;
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+@media (max-width: 32rem) {
+  .scene-entry {
+    flex-direction: column-reverse;
+    align-items: start;
+  }
+}
 
 #water[hidden] ~ #message { display: none; }
 

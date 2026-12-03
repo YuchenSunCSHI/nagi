@@ -10,7 +10,8 @@ const root = resolve('dist');
 const prefix = '/nagi/';
 const mime = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-  '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.wav': 'audio/wav', '.flac': 'audio/flac'
+  '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.wav': 'audio/wav', '.flac': 'audio/flac',
+  '.woff2': 'font/woff2'
 };
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
@@ -760,7 +761,259 @@ try {
   await page.locator('#sound[aria-pressed=false]:enabled').waitFor();
   assert.deepEqual(errors, []);
   assert.deepEqual(hashes, JSON.parse(await readFile('tests/baseline/sha256.json', 'utf8')), 'same-browser reference frames');
-  console.log('Three lake reference frames matched; interaction, audio, mountain and rain scenes passed.');
+  await page.close();
+
+  const writingContext = await browser.newContext({ viewport: { width: 960, height: 820 }, hasTouch: true, reducedMotion: 'reduce' });
+  const writing = await writingContext.newPage();
+  const writingErrors = [];
+  writing.on('pageerror', error => writingErrors.push(error.message));
+  await writing.goto(appUrl);
+  const desk = writing.locator('#writing-desk');
+  const editor = writing.getByRole('textbox', { name: '随笔正文' });
+  assert.equal(await desk.isVisible(), false, 'a first visit still starts in scenery');
+  await writing.getByRole('button', { name: '随笔', exact: true }).click();
+  const first = '雨停之前\n想到哪里，就写一点。';
+  await editor.fill(first);
+  const writingFonts = await editor.evaluate(async field => {
+    const font = getComputedStyle(field);
+    const faces = await document.fonts.load(`${font.fontSize} ${font.fontFamily}`, field.value);
+    return faces.map(face => face.family.replace(/["']/g, ''));
+  });
+  assert.ok(writingFonts.includes('LXGW WenKai Screen'), 'the editor loads the self-hosted Chinese writing font');
+  await editor.press('Home');
+  const caret = await editor.evaluate(input => input.selectionStart);
+  await writing.reload();
+  await editor.waitFor();
+  assert.equal(await editor.inputValue(), first, 'reload restores the active essay');
+  assert.equal(await editor.evaluate(input => input.selectionStart), caret, 'reload restores the caret');
+
+  const centerDesk = writing.getByRole('button', { name: '随笔窗居中' });
+  const collapseDesk = writing.getByRole('button', { name: '收起随笔' });
+  const heading = desk.getByRole('heading', { name: '随笔', exact: true });
+  const original = await desk.boundingBox();
+  const grip = await heading.boundingBox();
+  await writing.mouse.move(grip.x + 10, grip.y + 10);
+  await writing.mouse.down();
+  await writing.mouse.move(grip.x + 110, grip.y - 35, { steps: 4 });
+  await writing.mouse.up();
+  const moved = await desk.boundingBox();
+  assert.ok(moved.x > original.x + 98 && moved.y < original.y - 43, 'dragging the header moves the desk');
+  const textBox = await editor.boundingBox();
+  await writing.mouse.move(textBox.x + 3, textBox.y + 48);
+  await writing.mouse.down();
+  await writing.mouse.move(textBox.x + 90, textBox.y + 48, { steps: 4 });
+  await writing.mouse.up();
+  assert.ok(await editor.evaluate(input => input.selectionEnd > input.selectionStart), 'dragging the text still selects it');
+  assert.deepEqual(await desk.boundingBox(), moved, 'editing does not move the desk');
+  await centerDesk.press('ArrowLeft');
+  assert.equal((await desk.boundingBox()).x, moved.x - 24, 'the desk can also be moved with the keyboard');
+  await centerDesk.press('Enter');
+  assert.deepEqual(await desk.boundingBox(), original, 'the center button restores the default layout');
+
+  const checkDeskBounds = () => writing.waitForFunction(() => {
+    const box = document.getElementById('writing-desk').getBoundingClientRect();
+    const sceneEntry = document.querySelector('.scene-entry');
+    const bottom = sceneEntry.getClientRects().length ? sceneEntry.getBoundingClientRect().top : innerHeight;
+    return box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= bottom;
+  }, undefined, { timeout: 2000 });
+  await writing.setViewportSize({ width: 390, height: 844 });
+  const touchPosition = await heading.boundingBox();
+  const portrait = await desk.boundingBox();
+  const deskTouch = await writing.context().newCDPSession(writing);
+  await deskTouch.send('Input.dispatchTouchEvent', {
+    type: 'touchStart', touchPoints: [{ x: touchPosition.x + 12, y: touchPosition.y + 12 }],
+  });
+  await deskTouch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 2, y: 2 }] });
+  await deskTouch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  assert.ok((await desk.boundingBox()).y < portrait.y - 40, 'a one-finger drag moves the desk');
+  await checkDeskBounds();
+  await writing.setViewportSize({ width: 320, height: 430 });
+  await checkDeskBounds();
+  await editor.press('Home');
+  const beforeCollapse = await editor.evaluate(input => input.selectionStart);
+  await collapseDesk.tap();
+  assert.equal(await desk.isVisible(), false, 'the title bar can collapse the desk on a narrow phone');
+  const reopenDesk = writing.getByRole('button', { name: '随笔', exact: true });
+  assert.equal(await reopenDesk.evaluate(button => button === document.activeElement), true, 'focus returns to the reopen button');
+  await reopenDesk.press('Enter');
+  assert.equal(await editor.inputValue(), first, 'collapsing does not discard the current essay');
+  assert.equal(await editor.evaluate(input => input.selectionStart), beforeCollapse, 'reopening restores the caret');
+  await writing.setViewportSize({ width: 390, height: 844 });
+  await centerDesk.tap();
+
+  await writing.getByRole('button', { name: '新建' }).click();
+  assert.equal(await editor.inputValue(), '', 'new essay does not replace the first');
+  await editor.fill('另一篇\n仍有两行。');
+  await writing.getByRole('button', { name: '篇目' }).click();
+  await writing.getByRole('button', { name: '雨停之前' }).click();
+  assert.equal(await editor.inputValue(), first);
+  const download = writing.waitForEvent('download');
+  await writing.getByRole('button', { name: '导出' }).click();
+  const file = await download;
+  assert.equal(await readFile(await file.path(), 'utf8'), first, 'export downloads the complete current essay');
+
+  await writing.setViewportSize({ width: 320, height: 480 });
+  const narrowPlan = writing.getByRole('button', { name: '闭门' });
+  await narrowPlan.tap();
+  const startFullscreen = writing.getByRole('button', { name: '开始全屏' });
+  assert.equal(await startFullscreen.isVisible(), true);
+  const compactLayout = await desk.evaluate(panel => {
+    const text = panel.querySelector('textarea');
+    const css = getComputedStyle(text);
+    const remaining = text.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+    const footer = panel.querySelector('footer');
+    return {
+      lines: remaining / parseFloat(css.lineHeight),
+      footerInside: footer.getBoundingClientRect().bottom <= panel.getBoundingClientRect().bottom,
+    };
+  });
+  assert.ok(compactLayout.lines >= 2 && compactLayout.footerInside,
+    'duration settings at 320×480 leave two lines of writing and the footer visible');
+  await startFullscreen.press('Escape');
+  await writing.setViewportSize({ width: 390, height: 844 });
+
+  const begin = async () => {
+    await writing.getByRole('button', { name: '闭门' }).click();
+    await writing.getByLabel('这一轮写多久').selectOption('5');
+    await writing.getByRole('button', { name: '开始全屏' }).click();
+    await writing.getByRole('button', { name: '结束本轮' }).waitFor();
+  };
+  await begin();
+  assert.equal(await collapseDesk.isVisible(), false, 'fullscreen retains the explicit end-round control instead of collapse');
+  for (let i = 0; i < 10; i++) await centerDesk.press('ArrowDown');
+  await checkDeskBounds();
+  await writing.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await writing.waitForFunction(() => !document.fullscreenElement);
+  await checkDeskBounds();
+  assert.match(await writing.locator('#writing-status').textContent(), /提前结束/);
+  assert.equal(await editor.inputValue(), first, 'switching away ends the round, not the essay');
+
+  await writing.clock.install();
+  await begin();
+  await writing.clock.fastForward(5 * 60_000 + 100);
+  await writing.getByRole('button', { name: '退出全屏' }).waitFor();
+  assert.equal(await writing.evaluate(() => Boolean(document.fullscreenElement)), true, 'completion does not exit fullscreen');
+  await writing.getByRole('button', { name: '退出全屏' }).click();
+  await writing.waitForFunction(() => !document.fullscreenElement);
+  assert.match(await writing.locator('#writing-status').textContent(), /本轮完成/);
+  await writing.getByRole('button', { name: '观景', exact: true }).click();
+  assert.equal(await desk.isVisible(), false, 'returning to scenery restores the standalone scene');
+
+  await writing.emulateMedia({ reducedMotion: 'no-preference' });
+  const sampleTransition = id => desk.evaluate((panel, buttonId) => {
+    document.getElementById(buttonId).click();
+    const animations = panel.getAnimations();
+    for (const animation of animations) {
+      animation.pause();
+      animation.currentTime = Number(animation.effect.getTiming().duration) / 2;
+    }
+    const { display, opacity, transform } = getComputedStyle(panel);
+    for (const animation of animations) animation.finish();
+    return {
+      midVisible: display !== 'none' && Number(opacity) > 0 && Number(opacity) < 1,
+      midScale: new DOMMatrixReadOnly(transform).a,
+      inert: panel.inert,
+      endDisplay: getComputedStyle(panel).display,
+    };
+  }, id);
+  const opening = await sampleTransition('writing-toggle');
+  assert.ok(opening.midVisible && opening.midScale < 1 && opening.endDisplay !== 'none' && !opening.inert,
+    'opening expands the partially visible desk and leaves it usable');
+  const closing = await sampleTransition('writing-collapse');
+  assert.ok(closing.midVisible && closing.midScale < 1 && closing.endDisplay === 'none' && closing.inert,
+    'closing shrinks the still-visible desk without leaving its controls interactive');
+
+  assert.deepEqual(writingErrors, []);
+  await writingContext.close();
+
+  const recoveryContext = await browser.newContext({
+    viewport: { width: 320, height: 480 }, hasTouch: true, reducedMotion: 'reduce',
+  });
+  const draftTab = await recoveryContext.newPage();
+  draftTab.on('pageerror', error => writingErrors.push(error.message));
+  await draftTab.goto(appUrl);
+  const draftEditor = draftTab.getByRole('textbox', { name: '随笔正文' });
+  await draftTab.getByRole('button', { name: '随笔', exact: true }).tap();
+  await draftEditor.fill('不需要导出的原稿\n仍有两行。');
+  await draftTab.getByRole('button', { name: '新建' }).tap();
+  const savedDraft = '原稿第二篇';
+  await draftEditor.fill(savedDraft);
+  const planToggle = draftTab.getByRole('button', { name: '闭门' });
+  const duration = draftTab.getByLabel('这一轮写多久');
+  await planToggle.tap();
+  await duration.selectOption('30');
+
+  const otherTab = await recoveryContext.newPage();
+  otherTab.on('pageerror', error => writingErrors.push(error.message));
+  await otherTab.goto(appUrl);
+  await otherTab.getByRole('button', { name: '静景' }).click();
+  const saveStatus = draftTab.locator('#writing-save-status');
+  const regularStatus = draftTab.locator('#writing-status');
+  const activeRecovery = draftTab.locator('#writing-recovery');
+  assert.equal(await activeRecovery.isVisible(), false, 'the other tab can change view settings without a save conflict');
+  const storedInOtherTab = '另一标签页已保存的版本';
+  await otherTab.getByRole('textbox', { name: '随笔正文' }).fill(storedInOtherTab);
+  await saveStatus.filter({ hasText: '本页暂停保存' }).waitFor();
+  assert.equal(await draftEditor.inputValue(), savedDraft, 'the warning appears before typing and leaves the current document intact');
+  assert.equal(await regularStatus.isVisible(), false, 'the normal save caption is replaced by the recovery state');
+  assert.equal(await planToggle.getAttribute('aria-expanded'), 'false', 'recovery closes the compact timer setup');
+  assert.equal(await planToggle.getAttribute('aria-disabled'), 'true');
+  await planToggle.press('Enter');
+  assert.equal(await duration.isVisible(), false, 'the compact timer cannot crowd out active recovery');
+  await draftTab.setViewportSize({ width: 960, height: 820 });
+  await draftTab.locator('#writing-start:not([aria-disabled])').waitFor();
+  await planToggle.click();
+  assert.equal(await duration.inputValue(), '30', 'temporarily closing the timer keeps the selected duration');
+  await draftTab.setViewportSize({ width: 320, height: 480 });
+  await duration.waitFor({ state: 'hidden' });
+
+  const changedDraft = '未保存的改动\n保留这段内容。\n';
+  await draftEditor.fill(changedDraft);
+  assert.match(await saveStatus.textContent(), /未保存：另一标签页/);
+  await draftTab.getByRole('button', { name: '新建' }).tap();
+  const addedDraft = '未保存的新篇\n这是另一段内容。';
+  await draftEditor.fill(addedDraft);
+  const exportRecovery = draftTab.getByRole('button', { name: '导出未保存稿' });
+  for (const height of [480, 430]) {
+    await draftTab.setViewportSize({ width: 320, height });
+    const layout = await draftTab.locator('#writing-desk').evaluate(panel => {
+      const text = panel.querySelector('textarea');
+      const css = getComputedStyle(text);
+      const remaining = text.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+      const action = panel.querySelector('#writing-export-drafts').getBoundingClientRect();
+      const frame = panel.getBoundingClientRect();
+      return {
+        lines: remaining / parseFloat(css.lineHeight),
+        exportInside: action.width >= 44 && action.height >= 44
+          && action.left >= frame.left && action.right <= frame.right && action.top >= frame.top && action.bottom <= frame.bottom,
+        footerInside: panel.querySelector('footer').getBoundingClientRect().bottom <= frame.bottom,
+        scrollTop: panel.scrollTop,
+      };
+    });
+    assert.ok(layout.lines >= 2 && layout.exportInside && layout.footerInside && layout.scrollTop === 0,
+      `recovery at 320×${height} keeps two lines, the export and the footer visible without scrolling (${JSON.stringify(layout)})`);
+  }
+  const draftDownload = draftTab.waitForEvent('download');
+  await exportRecovery.tap();
+  const backup = await readFile(await (await draftDownload).path(), 'utf8');
+  assert.ok(backup.includes(changedDraft) && backup.includes(addedDraft), 'one download includes both unsaved drafts verbatim');
+  assert.ok(!backup.includes('仍有两行。') && !backup.includes(storedInOtherTab), 'the backup excludes unchanged or other-tab text');
+  assert.match(await saveStatus.textContent(), /已发起下载。确认文件后再刷新或关闭/);
+  const leavePrevented = await draftTab.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.ok(leavePrevented, 'the tab requests a leave warning while it still has unsaved text');
+  await draftEditor.fill(`${addedDraft}\n导出后新增的内容。`);
+  assert.match(await saveStatus.textContent(), /离开前请先导出/, 'typing after export restores the unsaved warning');
+  await otherTab.reload();
+  assert.equal(await otherTab.getByRole('textbox', { name: '随笔正文' }).inputValue(), storedInOtherTab,
+    'the stale tab never overwrites the saved version');
+  await recoveryContext.close();
+
+  assert.deepEqual(writingErrors, []);
+  console.log('Lake references, scene interactions, audio, and writing persistence, drag, motion, export and fullscreen passed.');
 } finally {
   await browser?.close();
   server.close();
