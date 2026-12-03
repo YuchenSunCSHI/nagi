@@ -321,10 +321,12 @@ void main() {
   gradient *= 1.0 - mix(horizonWaveFade, daylightWaveFade, uLighting.x);
   vec3 normal = normalize(vec3(-gradient.x, 1.0, -gradient.y));
   vec3 reflected = reflect(ray, normal);
+  const vec3 dayReflectionLight = vec3(-0.25, 0.36, 0.87);
+  const vec3 moonLight = vec3(0.08, 0.35, 0.93);
   vec3 lightDirection = normalize(
-    dayLight * uLighting.x
+    dayReflectionLight * uLighting.x
     + vec3(0.11, 0.29, 0.95) * uLighting.y
-    + vec3(0.08, 0.35, 0.93) * uLighting.z
+    + moonLight * uLighting.z
   );
 
   float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-ray, normal), 0.0), 5.0);
@@ -386,13 +388,23 @@ void main() {
   float sunAlignment = max(dot(reflected, lightDirection), 0.0);
   float glint = pow(sunAlignment, mix(110.0, 80.0, uLighting.y));
   float glow = pow(sunAlignment, 18.0);
+  // Keep the reflection path narrow near the horizon and let perspective widen it toward the viewer.
+  float nearWater = 1.0 - smoothstep(3.0, 20.0, point.y);
+  float azimuth = ray.x / ray.z;
+  float dayWidth = mix(0.12, 0.29, nearWater);
+  float moonWidth = mix(0.075, 0.18, nearWater);
+  float dayBand = 1.0 - smoothstep(dayWidth * 0.35, dayWidth,
+    abs(azimuth - dayReflectionLight.x / dayReflectionLight.z));
+  float moonBand = 1.0 - smoothstep(moonWidth * 0.30, moonWidth,
+    abs(azimuth - moonLight.x / moonLight.z));
   vec3 lightColor = vec3(1.0, 0.84, 0.61) * uLighting.x
     + vec3(1.0, 0.67, 0.24) * uLighting.y
     + vec3(0.72, 0.82, 1.0) * uLighting.z;
-  float glintStrength = dot(vec3(0.62, 4.5, 0.65), uLighting);
-  float glowStrength = dot(vec3(0.06, 0.27, 0.035), uLighting);
+  float glintStrength = dot(vec3(0.62 * mix(0.10, 1.0, dayBand), 4.5,
+    mix(0.045, 0.42, moonBand)), uLighting);
+  float glowStrength = dot(vec3(0.06 * mix(0.50, 1.0, dayBand), 0.27, 0.020 * moonBand), uLighting);
   // A narrow sun glint adds bright crests without lifting the whole water surface.
-  float daySparkle = uLighting.x * (1.0 - smoothstep(12.0, 32.0, point.y))
+  float daySparkle = uLighting.x * dayBand * (1.0 - smoothstep(12.0, 32.0, point.y))
     * (0.85 * glint + 2.4 * pow(sunAlignment, 280.0)) * uAppearance.w;
   color += (lightColor * (glint * glintStrength + glow * glowStrength)
     + vec3(1.0, 0.94, 0.83) * daySparkle) * uAppearance.z;

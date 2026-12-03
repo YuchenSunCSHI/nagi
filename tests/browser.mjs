@@ -233,8 +233,8 @@ try {
     const sparkle = page.locator('#water-tune-daySparkle');
     assert.equal(await sparkle.inputValue(), '2', 'daylight starts at 200%');
     await sparkle.fill('0');
-    assert.equal(await hashFrame(), '2c4ca5fad9e57ae4e190c6f1dd7692ba8e27b5b9340a76f9a971492759873198',
-      'zero sparkle boost preserves the original daylight reflection');
+    assert.equal(await hashFrame(), 'f9a76070862c03535cd2931fc5f86c591163e4f88dd497b8e5072752b4527e89',
+      'zero sparkle boost preserves the repositioned base daylight reflection');
     await sparkle.fill('2');
     assert.equal(await hashFrame(), hashes.day, '200% matches the initial daylight');
     await sparkle.fill('0');
